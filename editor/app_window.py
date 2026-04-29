@@ -1,8 +1,8 @@
 import sys
-from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QFileDialog, QMessageBox, QApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtCore import QUrl, Qt
-from PySide6.QtGui import QShortcut, QKeySequence
+from PySide6.QtGui import QShortcut, QKeySequence, QFont
 
 from .server import ServerThread
 
@@ -12,6 +12,13 @@ class MarkdownEditorWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Markdown Editor")
         self.setGeometry(100, 100, 1400, 900)
+
+        # 设置全局字体：英文 Times New Roman，中文宋体
+        app = QApplication.instance()
+        if app:
+            font = QFont("Times New Roman", 10)
+            font.setStyleHint(QFont.StyleHint.Serif)
+            app.setFont(font)
 
         # Start local Flask server
         self.server = ServerThread(port=0)

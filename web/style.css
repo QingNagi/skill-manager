@@ -15,7 +15,7 @@ html, body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-  font-family: 'Nunito', 'Quicksand', -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: "Times New Roman", "SimSun", "宋体", serif;
   background: #f0f9ff;
   color: #0f172a;
 }
@@ -393,6 +393,7 @@ html, body {
 }
 
 .toastui-editor-contents {
+  font-family: "Times New Roman", "SimSun", "宋体", serif;
   font-size: 16px;
   line-height: 1.8;
   color: #334155;
@@ -438,7 +439,7 @@ html, body {
   background: #e0f2fe;
   padding: 2px 8px;
   border-radius: 6px;
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-family: "Courier New", Consolas, "Liberation Mono", Menlo, monospace;
   font-size: 0.9em;
   color: #0369a1;
 }
@@ -611,7 +612,7 @@ html, body {
 }
 
 .diff-view {
-  font-family: "SFMono-Regular", Consolas, monospace;
+  font-family: "Times New Roman", "SimSun", "宋体", serif;
   font-size: 13px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -717,6 +718,7 @@ body.dark .toastui-editor-main {
 }
 
 body.dark .toastui-editor-contents {
+  font-family: "Times New Roman", "SimSun", "宋体", serif;
   color: #cbd5e1;
 }
 
