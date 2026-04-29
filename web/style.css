@@ -285,9 +285,10 @@ html, body {
   white-space: nowrap;
   max-width: 160px;
   user-select: none;
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.45s cubic-bezier(0.33, 1, 0.68, 1);
   font-weight: 600;
   position: relative;
+  will-change: transform;
 }
 
 .tab:hover {
@@ -297,9 +298,9 @@ html, body {
 }
 
 .tab.dragging {
-  opacity: 0.85;
-  transform: scale(1.03);
-  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.25);
+  opacity: 0.8;
+  transform: scale(1.05) translateY(-6px);
+  box-shadow: 0 10px 30px rgba(14, 165, 233, 0.35);
   z-index: 100;
   cursor: grabbing;
 }
