@@ -113,6 +113,17 @@ function cacheCurrentTabState() {
   currentFile.scrollPosition = getEditorScroll();
 }
 
+function syncOpenFilesWithDOM() {
+  const newOrder = [];
+  tabBar.querySelectorAll('.tab').forEach(t => {
+    const path = t.dataset.path;
+    const fileObj = openFiles.find(f => f.path === path);
+    if (fileObj) newOrder.push(fileObj);
+  });
+  openFiles.length = 0;
+  openFiles.push(...newOrder);
+}
+
 // ------------------------------------------------------------------
 // 主题切换
 // ------------------------------------------------------------------
@@ -399,63 +410,35 @@ function renderTabs() {
 
     tab.addEventListener('dragend', () => {
       tab.classList.remove('dragging');
-      document.querySelectorAll('.tab').forEach(t => {
-        t.classList.remove('drag-over');
-        t.classList.remove('insert-left');
-        t.classList.remove('insert-right');
-        t.style.setProperty('--drag-offset', '0px');
-      });
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-over'));
     });
 
     tab.addEventListener('dragover', (e) => {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
       const draggingTab = document.querySelector('.tab.dragging');
-      if (draggingTab && draggingTab !== tab) {
-        tab.classList.add('drag-over');
-        const rect = tab.getBoundingClientRect();
-        const midX = rect.left + rect.width / 2;
-        if (e.clientX < midX) {
-          tab.classList.add('insert-left');
-          tab.classList.remove('insert-right');
-          tab.style.setProperty('--drag-offset', '-4px');
-        } else {
-          tab.classList.add('insert-right');
-          tab.classList.remove('insert-left');
-          tab.style.setProperty('--drag-offset', '4px');
-        }
+      if (!draggingTab || draggingTab === tab) return;
+
+      tab.classList.add('drag-over');
+      const rect = tab.getBoundingClientRect();
+      const insertBeforeTarget = e.clientX < rect.left + rect.width / 2;
+      const refNode = insertBeforeTarget ? tab : tab.nextSibling;
+
+      // 只有当插入位置真正变化时才移动 DOM，CSS transition 会自动产生平滑动画
+      if (draggingTab.nextSibling !== refNode) {
+        tabBar.insertBefore(draggingTab, refNode);
+        syncOpenFilesWithDOM();
       }
     });
 
     tab.addEventListener('dragleave', () => {
       tab.classList.remove('drag-over');
-      tab.classList.remove('insert-left');
-      tab.classList.remove('insert-right');
-      tab.style.setProperty('--drag-offset', '0px');
     });
 
     tab.addEventListener('drop', (e) => {
       e.preventDefault();
       tab.classList.remove('drag-over');
-      tab.classList.remove('insert-left');
-      tab.classList.remove('insert-right');
-      tab.style.setProperty('--drag-offset', '0px');
-      const draggingTab = document.querySelector('.tab.dragging');
-      if (!draggingTab || draggingTab === tab) return;
-      const srcPath = draggingTab.dataset.path;
-      const srcIdx = openFiles.findIndex(f => f.path === srcPath);
-      const dstIdx = openFiles.findIndex(f => f.path === tab.dataset.path);
-      if (srcIdx === -1 || dstIdx === -1 || srcIdx === dstIdx) return;
-
-      const rect = tab.getBoundingClientRect();
-      const insertAfter = e.clientX > rect.left + rect.width / 2;
-
-      const [moved] = openFiles.splice(srcIdx, 1);
-      let insertIdx = dstIdx;
-      if (srcIdx < dstIdx) insertIdx--;
-      if (insertAfter) insertIdx++;
-      openFiles.splice(insertIdx, 0, moved);
-      renderTabs();
+      // DOM 与 openFiles 已在 dragover 中实时同步，无需重新渲染
     });
 
     tab.addEventListener('click', (e) => {
