@@ -173,6 +173,31 @@ window.setTheme = function (theme) {
 };
 
 // ------------------------------------------------------------------
+// Toolbar action bridge
+// ------------------------------------------------------------------
+
+async function triggerAction(type) {
+  try {
+    await fetch('/api/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type }),
+    });
+  } catch (e) {
+    console.error('Action failed:', e);
+  }
+}
+
+document.getElementById('btn-open')?.addEventListener('click', () => triggerAction('open_file'));
+document.getElementById('btn-open-folder')?.addEventListener('click', () => triggerAction('open_folder'));
+document.getElementById('btn-save')?.addEventListener('click', () => triggerAction('save'));
+document.getElementById('btn-save-as')?.addEventListener('click', () => triggerAction('save_as'));
+document.getElementById('btn-versions')?.addEventListener('click', () => triggerAction('versions'));
+document.getElementById('btn-save-version')?.addEventListener('click', () => triggerAction('save_version'));
+document.getElementById('btn-settings')?.addEventListener('click', () => triggerAction('settings'));
+document.getElementById('btn-export-html')?.addEventListener('click', () => triggerAction('export_html'));
+
+// ------------------------------------------------------------------
 // 编辑模式切换（WYSIWYG / Markdown 源码）
 // ------------------------------------------------------------------
 

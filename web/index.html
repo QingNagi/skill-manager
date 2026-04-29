@@ -25,17 +25,29 @@
     <div class="editor-wrapper">
       <div id="sidebar-toggle-floating" class="sidebar-toggle-floating hidden" title="Show Files">&#8250;</div>
       <div id="version-toggle-floating" class="version-toggle-floating hidden" title="Show Versions">&#8249;</div>
+      <!-- 顶部工具栏 -->
+      <div class="top-toolbar">
+        <div class="toolbar-group left">
+          <button id="btn-open" class="toolbar-btn">Open</button>
+          <button id="btn-open-folder" class="toolbar-btn">Open Folder</button>
+          <button id="btn-save" class="toolbar-btn">Save</button>
+          <button id="btn-save-as" class="toolbar-btn">Save As</button>
+          <button id="btn-versions" class="toolbar-btn">Version History</button>
+          <button id="btn-save-version" class="toolbar-btn">Save Version</button>
+        </div>
+        <div class="toolbar-group right">
+          <button id="btn-mode" class="toolbar-btn" title="Switch to Source">
+            <span id="mode-icon">&#60;&#47;&#62;</span>
+          </button>
+          <button id="btn-theme" class="toolbar-btn" title="Toggle Theme">
+            <span id="theme-icon">&#9788;</span>
+          </button>
+          <button id="btn-export-html" class="toolbar-btn">Export HTML</button>
+          <button id="btn-settings" class="toolbar-btn">Settings</button>
+        </div>
+      </div>
       <!-- 标签栏 -->
       <div id="tab-bar" class="tab-bar"></div>
-      <!-- 内嵌工具栏 -->
-      <div class="editor-toolbar">
-        <button id="btn-mode" class="toolbar-btn" title="Switch to Source">
-          <span id="mode-icon">&#60;&#47;&#62;</span>
-        </button>
-        <button id="btn-theme" class="toolbar-btn" title="Toggle Theme">
-          <span id="theme-icon">&#9788;</span>
-        </button>
-      </div>
       <div id="editor-container"></div>
     </div>
 

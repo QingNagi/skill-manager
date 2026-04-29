@@ -306,6 +306,25 @@ def agent_pre_snapshot():
     return jsonify({"ok": True, "id": snap_id})
 
 
+# ------------------------------------------------------------------ #
+# Action queue for JS -> Python bridge
+# ------------------------------------------------------------------ #
+_action_queue = []
+
+
+@app.route("/api/action", methods=["POST"])
+def action():
+    data = request.get_json(silent=True) or {}
+    _action_queue.append(data)
+    return jsonify({"ok": True})
+
+
+def get_next_action():
+    if _action_queue:
+        return _action_queue.pop(0)
+    return None
+
+
 class ServerThread(Thread):
     def __init__(self, port: int = 0):
         super().__init__(daemon=True)

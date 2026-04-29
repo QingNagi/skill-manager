@@ -1,7 +1,7 @@
 import sys
 from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QFileDialog, QMessageBox, QApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtCore import QUrl, Qt
+from PySide6.QtCore import QUrl, Qt, QTimer
 from PySide6.QtGui import QShortcut, QKeySequence, QFont
 
 from .server import ServerThread
@@ -32,53 +32,6 @@ class MarkdownEditorWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # Toolbar
-        toolbar = QHBoxLayout()
-        toolbar.setContentsMargins(8, 8, 8, 8)
-        toolbar.setSpacing(8)
-
-        self.btn_open = QPushButton("Open")
-        self.btn_open_folder = QPushButton("Open Folder")
-        self.btn_save = QPushButton("Save")
-        self.btn_save_as = QPushButton("Save As")
-        self.btn_versions = QPushButton("Version History")
-        self.btn_mode = QPushButton("Source")
-        self.btn_theme = QPushButton("Dark")
-        self.btn_export_html = QPushButton("Export HTML")
-        self.btn_save_version = QPushButton("Save Version")
-        self.btn_settings = QPushButton("Settings")
-
-        toolbar.addWidget(self.btn_open)
-        toolbar.addWidget(self.btn_open_folder)
-        toolbar.addWidget(self.btn_save)
-        toolbar.addWidget(self.btn_save_as)
-        toolbar.addWidget(self.btn_versions)
-        toolbar.addWidget(self.btn_save_version)
-        toolbar.addStretch()
-        toolbar.addWidget(self.btn_settings)
-        toolbar.addWidget(self.btn_mode)
-        toolbar.addWidget(self.btn_theme)
-        toolbar.addWidget(self.btn_export_html)
-
-        # Connect toolbar actions
-        self.btn_open.clicked.connect(self.on_open)
-        self.btn_open_folder.clicked.connect(self.on_open_folder)
-        self.btn_save.clicked.connect(self.on_save)
-        self.btn_save_as.clicked.connect(self.on_save_as)
-        self.btn_versions.clicked.connect(self.on_versions)
-        self.btn_save_version.clicked.connect(self.on_save_version)
-        self.btn_settings.clicked.connect(self.on_settings)
-        self.btn_mode.clicked.connect(self.on_mode_toggle)
-        self.btn_theme.clicked.connect(self.on_theme_toggle)
-        self.btn_export_html.clicked.connect(self.on_export_html)
-
-        self.is_dark = False
-        self.project_root = None
-
-        toolbar_widget = QWidget()
-        toolbar_widget.setLayout(toolbar)
-        layout.addWidget(toolbar_widget)
-
         # Web view (TUI Editor)
         self.web_view = QWebEngineView()
         self.web_view.load(QUrl(self.server_url))
@@ -86,10 +39,19 @@ class MarkdownEditorWindow(QMainWindow):
 
         self.current_file_path = None
         self._force_close = False
+        self.is_dark = False
+        self.project_root = None
 
         # Ctrl+S 快捷键
         shortcut_save = QShortcut(QKeySequence("Ctrl+S"), self)
         shortcut_save.activated.connect(self.on_save)
+
+        # Action 轮询：接收前端 toolbar 按钮点击
+        from .server import get_next_action
+        self._get_next_action = get_next_action
+        self._action_timer = QTimer(self)
+        self._action_timer.timeout.connect(self._check_actions)
+        self._action_timer.start(100)
 
     def on_open(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open Markdown", "", "Markdown Files (*.md);;All Files (*)")
@@ -243,6 +205,28 @@ class MarkdownEditorWindow(QMainWindow):
                 except Exception as e:
                     QMessageBox.critical(self, "Error", f"Failed to export HTML:\n{e}")
             self.web_view.page().runJavaScript("window.getHtml();", callback)
+
+    def _check_actions(self):
+        action = self._get_next_action()
+        if not action:
+            return
+        typ = action.get("type")
+        if typ == "open_file":
+            self.on_open()
+        elif typ == "open_folder":
+            self.on_open_folder()
+        elif typ == "save":
+            self.on_save()
+        elif typ == "save_as":
+            self.on_save_as()
+        elif typ == "versions":
+            self.on_versions()
+        elif typ == "save_version":
+            self.on_save_version()
+        elif typ == "settings":
+            self.on_settings()
+        elif typ == "export_html":
+            self.on_export_html()
 
     def closeEvent(self, event):
         if self._force_close:
