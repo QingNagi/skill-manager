@@ -295,6 +295,17 @@ html, body {
   transform: translateY(-2px);
 }
 
+.tab.dragging {
+  opacity: 0.5;
+  transform: scale(1.02);
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.3);
+}
+
+.tab.drag-over {
+  transform: translateY(-4px) scale(1.03);
+  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.3);
+}
+
 .tab.active {
   background: #ffffff;
   color: var(--accent-primary);
@@ -1223,6 +1234,17 @@ body.dark .tab {
 body.dark .tab:hover {
   background: #475569;
   color: #e2e8f0;
+}
+
+body.dark .tab.dragging {
+  opacity: 0.5;
+  transform: scale(1.02);
+  box-shadow: 0 4px 12px rgba(56, 189, 248, 0.3);
+}
+
+body.dark .tab.drag-over {
+  transform: translateY(-4px) scale(1.03);
+  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.3);
 }
 
 body.dark .tab.active {

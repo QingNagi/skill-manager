@@ -72,7 +72,29 @@ window.saveCurrentFile = async function () {
   return false;
 };
 
-function cacheCurrentFileIfUnsaved() {
+function getEditorScroll() {
+  const el = document.querySelector('.toastui-editor-main');
+  return el ? el.scrollTop : 0;
+}
+
+function setEditorScroll(pos) {
+  const selectors = ['.toastui-editor-main', '.toastui-editor-ww-container', '.toastui-editor-md-container'];
+  for (const sel of selectors) {
+    const el = document.querySelector(sel);
+    if (el) el.scrollTop = pos;
+  }
+}
+
+function restoreScrollFor(fileObj) {
+  if (!fileObj || fileObj.scrollPosition === undefined) return;
+  const pos = fileObj.scrollPosition;
+  requestAnimationFrame(() => {
+    setEditorScroll(pos);
+    setTimeout(() => setEditorScroll(pos), 50);
+  });
+}
+
+function cacheCurrentTabState() {
   if (!activeFilePath) return;
   const currentFile = openFiles.find(f => f.path === activeFilePath);
   if (!currentFile) return;
@@ -81,6 +103,7 @@ function cacheCurrentFileIfUnsaved() {
   } else {
     currentFile.cachedContent = undefined;
   }
+  currentFile.scrollPosition = getEditorScroll();
 }
 
 // ------------------------------------------------------------------
@@ -354,11 +377,52 @@ function renderTabs() {
 
     tab.className = 'tab' + (isActive ? ' active' : '') + (unsaved ? ' unsaved' : '');
     tab.dataset.path = file.path;
+    tab.draggable = true;
 
     tab.innerHTML = `
       <span class="tab-name">${escapeHtml(file.name)}</span>
       <span class="tab-close" data-close="${file.path}">&times;</span>
     `;
+
+    tab.addEventListener('dragstart', (e) => {
+      tab.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', file.path);
+    });
+
+    tab.addEventListener('dragend', () => {
+      tab.classList.remove('dragging');
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-over'));
+    });
+
+    tab.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const draggingTab = document.querySelector('.tab.dragging');
+      if (draggingTab && draggingTab !== tab) {
+        tab.classList.add('drag-over');
+      }
+    });
+
+    tab.addEventListener('dragleave', () => {
+      tab.classList.remove('drag-over');
+    });
+
+    tab.addEventListener('drop', (e) => {
+      e.preventDefault();
+      tab.classList.remove('drag-over');
+      const draggingTab = document.querySelector('.tab.dragging');
+      if (!draggingTab || draggingTab === tab) return;
+      const srcPath = draggingTab.dataset.path;
+      const dstPath = tab.dataset.path;
+      const srcIdx = openFiles.findIndex(f => f.path === srcPath);
+      const dstIdx = openFiles.findIndex(f => f.path === dstPath);
+      if (srcIdx !== -1 && dstIdx !== -1 && srcIdx !== dstIdx) {
+        const [moved] = openFiles.splice(srcIdx, 1);
+        openFiles.splice(dstIdx, 0, moved);
+        renderTabs();
+      }
+    });
 
     tab.addEventListener('click', (e) => {
       if (e.target.classList.contains('tab-close')) {
@@ -380,16 +444,16 @@ async function openTab(newPath, content) {
     return;
   }
 
-  cacheCurrentFileIfUnsaved();
+  cacheCurrentTabState();
 
-  openFiles.push({ path: newPath, name: getFileNameFromPath(newPath), cachedContent: undefined, savedContent: undefined });
+  openFiles.push({ path: newPath, name: getFileNameFromPath(newPath), cachedContent: undefined, savedContent: undefined, scrollPosition: 0 });
   await _loadFileIntoEditor(newPath, content);
 }
 
 async function activateTab(newPath) {
   if (newPath === activeFilePath) return;
 
-  cacheCurrentFileIfUnsaved();
+  cacheCurrentTabState();
 
   const targetFile = openFiles.find(f => f.path === newPath);
   let content = '';
@@ -404,6 +468,7 @@ async function activateTab(newPath) {
       activeFilePath = newPath;
       currentFilePath = newPath;
       editor.setMarkdown(content);
+      restoreScrollFor(targetFile);
 
       if (window._fileTreeData) {
         renderFileTree(window._fileTreeData, fileTree);
@@ -430,6 +495,7 @@ async function activateTab(newPath) {
   currentFilePath = newPath;
 
   editor.setMarkdown(content);
+  restoreScrollFor(targetFile);
   // 同步编辑器实际内容（TUI Editor 可能已规范化换行符等）
   lastSavedContent = editor.getMarkdown();
   if (targetFile) {
@@ -449,7 +515,7 @@ async function closeTab(filePath) {
 
   const isCurrent = filePath === activeFilePath;
   if (isCurrent) {
-    cacheCurrentFileIfUnsaved();
+    cacheCurrentTabState();
   }
 
   const closingFile = openFiles[idx];
@@ -460,7 +526,7 @@ async function closeTab(filePath) {
     if (action === 'cancel') return;
     if (action === 'save') {
       if (!isCurrent) {
-        cacheCurrentFileIfUnsaved();
+        cacheCurrentTabState();
         await activateTab(filePath);
       }
       const content = editor.getMarkdown();
@@ -544,6 +610,7 @@ async function _loadFileIntoEditor(filePath, content) {
   lastSavedContent = editor.getMarkdown();
 
   const fileObj = openFiles.find(f => f.path === filePath);
+  restoreScrollFor(fileObj);
   if (fileObj) {
     fileObj.savedContent = lastSavedContent;
   }
@@ -655,7 +722,7 @@ window.setCurrentFilePath = function (path) {
   // 如果不在标签列表中，添加它
   let fileObj = openFiles.find(f => f.path === path);
   if (!fileObj) {
-    fileObj = { path, name: getFileNameFromPath(path), cachedContent: undefined, savedContent: undefined };
+    fileObj = { path, name: getFileNameFromPath(path), cachedContent: undefined, savedContent: undefined, scrollPosition: 0 };
     openFiles.push(fileObj);
   }
   // 同步编辑器实际内容（TUI Editor 可能已规范化换行符等）
