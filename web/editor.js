@@ -401,16 +401,22 @@ function renderTabs() {
       const draggingTab = document.querySelector('.tab.dragging');
       if (draggingTab && draggingTab !== tab) {
         tab.classList.add('drag-over');
+        const rect = tab.getBoundingClientRect();
+        const midX = rect.left + rect.width / 2;
+        const offset = e.clientX < midX ? -18 : 18;
+        tab.style.setProperty('--drag-offset', offset + 'px');
       }
     });
 
     tab.addEventListener('dragleave', () => {
       tab.classList.remove('drag-over');
+      tab.style.setProperty('--drag-offset', '0px');
     });
 
     tab.addEventListener('drop', (e) => {
       e.preventDefault();
       tab.classList.remove('drag-over');
+      tab.style.setProperty('--drag-offset', '0px');
       const draggingTab = document.querySelector('.tab.dragging');
       if (!draggingTab || draggingTab === tab) return;
       const srcPath = draggingTab.dataset.path;
