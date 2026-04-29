@@ -1,13 +1,24 @@
-import sys
-from PySide6.QtWidgets import QApplication
-from editor.app_window import MarkdownEditorWindow
+import webbrowser
+import threading
+from editor.server import ServerThread
 
 
 def main():
-    app = QApplication(sys.argv)
-    window = MarkdownEditorWindow()
-    window.show()
-    sys.exit(app.exec())
+    server = ServerThread(port=0)
+    server.start()
+    port = server.actual_port
+    url = f"http://127.0.0.1:{port}"
+    print(f"Markdown Editor server started at {url}")
+    webbrowser.open(url)
+
+    try:
+        stop_event = threading.Event()
+        stop_event.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        print("Shutting down server...")
+        server.shutdown()
 
 
 if __name__ == "__main__":

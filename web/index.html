@@ -14,8 +14,16 @@
     <!-- 文件树侧边栏 -->
     <div id="file-sidebar" class="file-sidebar">
       <div class="file-header">
-        <h3>Project Files</h3>
-        <button id="btn-collapse-files" class="btn-icon" title="Collapse">&#8249;</button>
+        <h3 id="file-header-title">Project Files</h3>
+        <div class="file-header-actions">
+          <button id="btn-new-file-root" class="btn-icon" title="New File">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+          </button>
+          <button id="btn-new-folder-root" class="btn-icon" title="New Folder">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+          </button>
+          <button id="btn-collapse-files" class="btn-icon" title="Collapse">&#8249;</button>
+        </div>
       </div>
       <div id="file-tree" class="file-tree"></div>
     </div>
@@ -93,6 +101,16 @@
         <input type="number" id="setting-auto-interval" min="1" max="60" value="5" />
         <p class="setting-hint">Automatically save a timed snapshot every N minutes to prevent data loss.</p>
 
+        <hr style="margin: 16px 0; opacity: 0.3;" />
+
+        <label for="setting-ai-api-key">AI API Key</label>
+        <input type="password" id="setting-ai-api-key" placeholder="sk-..." />
+
+        <label for="setting-ai-base-url">AI Base URL</label>
+        <input type="text" id="setting-ai-base-url" placeholder="https://api.openai.com/v1" />
+
+        <label for="setting-ai-model">AI Model</label>
+        <input type="text" id="setting-ai-model" placeholder="gpt-4" />
       </div>
       <div class="modal-actions">
         <button id="btn-settings-save" class="btn-primary">Save</button>

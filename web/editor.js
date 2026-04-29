@@ -29,7 +29,7 @@ const editor = new toastui.Editor({
   ],
 });
 
-// Expose APIs for Python bridge
+// Expose APIs
 window.getMarkdown = function () {
   return editor.getMarkdown();
 };
@@ -48,57 +48,70 @@ window.insertMarkdown = function (content) {
 
 window.saveCurrentFile = async function () {
   if (!activeFilePath) return false;
+  const fileHandle = fileHandleMap.get(activeFilePath);
+  if (!fileHandle) {
+    return await saveAs();
+  }
   const content = editor.getMarkdown();
   try {
-    const res = await fetch('/api/save', {
+    const writable = await fileHandle.createWritable();
+    await writable.write(content);
+    await writable.close();
+
+    lastSavedContent = content;
+    const fileObj = openFiles.find(f => f.path === activeFilePath);
+    if (fileObj) {
+      fileObj.savedContent = content;
+      fileObj.cachedContent = undefined;
+    }
+    renderTabs();
+
+    await fetch('/api/file/opened', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ markdown: content, file_path: activeFilePath }),
+      body: JSON.stringify({ file_path: activeFilePath, content }),
     });
-    const data = await res.json();
-    if (data.ok) {
-      lastSavedContent = content;
-      const fileObj = openFiles.find(f => f.path === activeFilePath);
-      if (fileObj) {
-        fileObj.savedContent = content;
-        fileObj.cachedContent = undefined;
-      }
-      renderTabs();
-      return true;
-    }
+    return true;
   } catch (e) {
     console.error('Save failed:', e);
+    alert('Failed to save file: ' + e.message);
+    return false;
   }
-  return false;
 };
 
-function getEditorScroll() {
+let _cachedScrollEl = null;
+
+function getScrollEl() {
+  if (_cachedScrollEl && _cachedScrollEl.isConnected) return _cachedScrollEl;
   const selectors = ['.toastui-editor-main', '.toastui-editor-ww-container', '.toastui-editor-md-container', '.toastui-editor .ProseMirror'];
   for (const sel of selectors) {
     const el = document.querySelector(sel);
-    if (el && el.scrollTop > 0) return el.scrollTop;
+    if (el) { _cachedScrollEl = el; return el; }
   }
-  return 0;
+  return null;
+}
+
+function getEditorScroll() {
+  const el = getScrollEl();
+  return el ? el.scrollTop : 0;
 }
 
 function setEditorScroll(pos) {
-  const selectors = ['.toastui-editor-main', '.toastui-editor-ww-container', '.toastui-editor-md-container', '.toastui-editor .ProseMirror'];
-  for (const sel of selectors) {
-    const el = document.querySelector(sel);
-    if (el) el.scrollTop = pos;
-  }
+  const el = getScrollEl();
+  if (el) el.scrollTop = pos;
 }
 
 function restoreScrollFor(fileObj) {
   if (!fileObj) return;
   const pos = fileObj.scrollPosition !== undefined ? fileObj.scrollPosition : 0;
-  const tryRestore = (attempt = 0) => {
+  let attempt = 0;
+  const tryRestore = () => {
     setEditorScroll(pos);
-    if (attempt < 12) {
-      setTimeout(() => tryRestore(attempt + 1), 25 + attempt * 15);
-    }
+    attempt++;
+    if (attempt >= 3 || Math.abs(getEditorScroll() - pos) <= 2) return;
+    setTimeout(tryRestore, 60);
   };
-  requestAnimationFrame(() => tryRestore(0));
+  requestAnimationFrame(tryRestore);
 }
 
 function cacheCurrentTabState() {
@@ -114,12 +127,14 @@ function cacheCurrentTabState() {
 }
 
 function syncOpenFilesWithDOM() {
+  const paths = [];
+  tabBar.querySelectorAll('.tab').forEach(t => paths.push(t.dataset.path));
+  const indexMap = new Map(openFiles.map((f, i) => [f.path, i]));
   const newOrder = [];
-  tabBar.querySelectorAll('.tab').forEach(t => {
-    const path = t.dataset.path;
-    const fileObj = openFiles.find(f => f.path === path);
-    if (fileObj) newOrder.push(fileObj);
-  });
+  for (const path of paths) {
+    const idx = indexMap.get(path);
+    if (idx !== undefined) newOrder.push(openFiles[idx]);
+  }
   openFiles.length = 0;
   openFiles.push(...newOrder);
 }
@@ -139,11 +154,11 @@ function applyTheme(dark) {
   if (dark) {
     body.classList.add('dark');
     editorContainer.classList.add('toastui-editor-dark');
-    themeIcon.innerHTML = '&#9728;'; // sun (click to switch to light)
+    themeIcon.innerHTML = '&#9728;'; // sun
   } else {
     body.classList.remove('dark');
     editorContainer.classList.remove('toastui-editor-dark');
-    themeIcon.innerHTML = '&#9790;'; // moon (click to switch to dark)
+    themeIcon.innerHTML = '&#9790;'; // moon
   }
 
   localStorage.setItem('editor-theme', dark ? 'dark' : 'light');
@@ -153,7 +168,6 @@ function toggleTheme() {
   applyTheme(!isDark);
 }
 
-// 初始化主题
 const savedTheme = localStorage.getItem('editor-theme');
 if (savedTheme === 'dark') {
   applyTheme(true);
@@ -162,40 +176,27 @@ if (savedTheme === 'dark') {
 } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
   applyTheme(true);
 } else {
-  applyTheme(false);
+  applyTheme(true);
 }
 
 document.getElementById('btn-theme').addEventListener('click', toggleTheme);
 
-// 暴露给 Python
 window.setTheme = function (theme) {
   applyTheme(theme === 'dark');
 };
 
 // ------------------------------------------------------------------
-// Toolbar action bridge
+// 工具栏事件绑定
 // ------------------------------------------------------------------
 
-async function triggerAction(type) {
-  try {
-    await fetch('/api/action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type }),
-    });
-  } catch (e) {
-    console.error('Action failed:', e);
-  }
-}
-
-document.getElementById('btn-open')?.addEventListener('click', () => triggerAction('open_file'));
-document.getElementById('btn-open-folder')?.addEventListener('click', () => triggerAction('open_folder'));
-document.getElementById('btn-save')?.addEventListener('click', () => triggerAction('save'));
-document.getElementById('btn-save-as')?.addEventListener('click', () => triggerAction('save_as'));
-document.getElementById('btn-versions')?.addEventListener('click', () => triggerAction('versions'));
-document.getElementById('btn-save-version')?.addEventListener('click', () => triggerAction('save_version'));
-document.getElementById('btn-settings')?.addEventListener('click', () => triggerAction('settings'));
-document.getElementById('btn-export-html')?.addEventListener('click', () => triggerAction('export_html'));
+document.getElementById('btn-open')?.addEventListener('click', openFile);
+document.getElementById('btn-open-folder')?.addEventListener('click', openFolder);
+document.getElementById('btn-save')?.addEventListener('click', () => window.saveCurrentFile());
+document.getElementById('btn-save-as')?.addEventListener('click', saveAs);
+document.getElementById('btn-versions')?.addEventListener('click', showVersions);
+document.getElementById('btn-save-version')?.addEventListener('click', showCreateVersionDialog);
+document.getElementById('btn-settings')?.addEventListener('click', showSettingsDialog);
+document.getElementById('btn-export-html')?.addEventListener('click', exportHtml);
 
 // ------------------------------------------------------------------
 // 编辑模式切换（WYSIWYG / Markdown 源码）
@@ -215,17 +216,15 @@ function updateModeButton() {
   if (!btn || !icon) return;
   if (currentEditMode === 'wysiwyg') {
     btn.title = 'Switch to Source';
-    icon.innerHTML = '&#60;&#47;&#62;'; // </>
+    icon.innerHTML = '&#60;&#47;&#62;';
   } else {
     btn.title = 'Switch to WYSIWYG';
-    icon.innerHTML = '&#9783;'; // split view-ish
+    icon.innerHTML = '&#9783;';
   }
 }
 
-// 前端内嵌工具栏绑定
 document.getElementById('btn-mode').addEventListener('click', toggleEditMode);
 
-// 暴露给 Python
 window.toggleEditMode = toggleEditMode;
 window.getEditMode = function () {
   return editor.getCurrentMode();
@@ -237,13 +236,305 @@ window.toggleAndGetMode = function () {
 };
 
 // ------------------------------------------------------------------
+// File System Access API 文件管理
+// ------------------------------------------------------------------
+
+let currentProjectHandle = null;
+const fileHandleMap = new Map(); // relativePath -> FileSystemFileHandle
+const dirHandleMap = new Map();  // relativePath -> FileSystemDirectoryHandle
+
+function checkFileApiSupport() {
+  if (!('showOpenFilePicker' in window)) {
+    alert('Your browser does not support the File System Access API. Please use Chrome or Edge.');
+    return false;
+  }
+  return true;
+}
+
+async function openFile() {
+  if (!checkFileApiSupport()) return;
+  try {
+    const [fileHandle] = await window.showOpenFilePicker({
+      types: [{ description: 'Markdown Files', accept: { 'text/markdown': ['.md'] } }]
+    });
+    await loadFileFromHandle(fileHandle);
+  } catch (e) {
+    if (e.name !== 'AbortError') console.error('Open file failed:', e);
+  }
+}
+
+const DB_NAME = 'markdown-editor-db';
+const DB_VERSION = 1;
+const STORE_NAME = 'handles';
+
+async function initIndexedDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result);
+    request.onupgradeneeded = (event) => {
+      const db = event.target.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+  });
+}
+
+async function saveHandleToDB(key, handle) {
+  try {
+    const db = await initIndexedDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.put(handle, key);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch (e) {
+    console.error('Save handle to DB failed:', e);
+  }
+}
+
+async function getHandleFromDB(key) {
+  try {
+    const db = await initIndexedDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  } catch (e) {
+    console.error('Get handle from DB failed:', e);
+    return null;
+  }
+}
+
+async function openFolder() {
+  if (!checkFileApiSupport()) return;
+  try {
+    const dirHandle = await window.showDirectoryPicker();
+    currentProjectHandle = dirHandle;
+    dirHandleMap.set('', dirHandle);
+    await saveHandleToDB('projectHandle', dirHandle);
+    const titleEl = document.getElementById('file-header-title');
+    if (titleEl) titleEl.textContent = dirHandle.name;
+    const tree = await buildFileTree(dirHandle, '');
+    window._fileTreeData = tree;
+    renderFileTree(tree, fileTree);
+    expandFileSidebar();
+  } catch (e) {
+    if (e.name !== 'AbortError') console.error('Open folder failed:', e);
+  }
+}
+
+async function buildFileTree(dirHandle, relativePath) {
+  const result = [];
+  const entries = [];
+  for await (const entry of dirHandle.values()) {
+    entries.push(entry);
+  }
+  entries.sort((a, b) => {
+    const aDir = a.kind === 'directory';
+    const bDir = b.kind === 'directory';
+    if (aDir !== bDir) return bDir - aDir;
+    return a.name.localeCompare(b.name);
+  });
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    const entryPath = relativePath ? `${relativePath}/${entry.name}` : entry.name;
+    if (entry.kind === 'directory') {
+      dirHandleMap.set(entryPath, entry);
+      const children = await buildFileTree(entry, entryPath);
+      result.push({ name: entry.name, path: entryPath, type: 'dir', expanded: false, children });
+    } else {
+      result.push({ name: entry.name, path: entryPath, type: 'file', fileType: entry.name.split('.').pop().toLowerCase() });
+    }
+  }
+  return result;
+}
+
+function getExpandedPaths(nodes) {
+  const paths = [];
+  function walk(items) {
+    for (const node of items) {
+      if (node.type === 'dir') {
+        if (node.expanded) {
+          paths.push(node.path);
+          walk(node.children);
+        }
+      }
+    }
+  }
+  walk(nodes);
+  return paths;
+}
+
+function applyExpandedPaths(nodes, paths) {
+  function walk(items) {
+    for (const node of items) {
+      if (node.type === 'dir') {
+        if (paths.includes(node.path)) {
+          node.expanded = true;
+        }
+        walk(node.children);
+      }
+    }
+  }
+  walk(nodes);
+}
+
+async function refreshFileTree() {
+  if (!currentProjectHandle) return;
+  const expanded = getExpandedPaths(window._fileTreeData || []);
+  dirHandleMap.clear();
+  dirHandleMap.set('', currentProjectHandle);
+  const tree = await buildFileTree(currentProjectHandle, '');
+  applyExpandedPaths(tree, expanded);
+  window._fileTreeData = tree;
+  renderFileTree(tree, fileTree);
+}
+
+async function createFileInDir(dirPath, fileName) {
+  const dirHandle = dirHandleMap.get(dirPath);
+  if (!dirHandle) {
+    alert('Directory not found');
+    return;
+  }
+  try {
+    await dirHandle.getFileHandle(fileName, { create: true });
+    await refreshFileTree();
+  } catch (e) {
+    alert('Failed to create file: ' + e.message);
+  }
+}
+
+async function createFolderInDir(dirPath, folderName) {
+  const dirHandle = dirHandleMap.get(dirPath);
+  if (!dirHandle) {
+    alert('Directory not found');
+    return;
+  }
+  try {
+    await dirHandle.getDirectoryHandle(folderName, { create: true });
+    await refreshFileTree();
+  } catch (e) {
+    alert('Failed to create folder: ' + e.message);
+  }
+}
+
+async function resolveFileHandle(rootHandle, relativePath) {
+  const parts = relativePath.split('/');
+  let handle = rootHandle;
+  for (let i = 0; i < parts.length - 1; i++) {
+    handle = await handle.getDirectoryHandle(parts[i]);
+  }
+  handle = await handle.getFileHandle(parts[parts.length - 1]);
+  return handle;
+}
+
+async function loadFileFromHandle(fileHandle, relativePath) {
+  const file = await fileHandle.getFile();
+  const content = await file.text();
+  const path = relativePath || fileHandle.name;
+  fileHandleMap.set(path, fileHandle);
+  await openTab(path, content);
+}
+
+async function saveAs() {
+  if (!checkFileApiSupport()) return false;
+  try {
+    const fileHandle = await window.showSaveFilePicker({
+      suggestedName: activeFilePath ? getFileNameFromPath(activeFilePath) : 'untitled.md',
+      types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md'] } }]
+    });
+    const content = editor.getMarkdown();
+    const writable = await fileHandle.createWritable();
+    await writable.write(content);
+    await writable.close();
+
+    const newPath = fileHandle.name;
+    if (activeFilePath) {
+      const oldPath = activeFilePath;
+      const fileObj = openFiles.find(f => f.path === oldPath);
+      if (fileObj) {
+        fileObj.path = newPath;
+        fileObj.name = getFileNameFromPath(newPath);
+      }
+      fileHandleMap.delete(oldPath);
+      fileHandleMap.set(newPath, fileHandle);
+
+      activeFilePath = newPath;
+      currentFilePath = newPath;
+
+      const tab = tabBar.querySelector(`.tab[data-path="${oldPath}"]`);
+      if (tab) tab.dataset.path = newPath;
+    } else {
+      fileHandleMap.set(newPath, fileHandle);
+      openFiles.push({ path: newPath, name: getFileNameFromPath(newPath), cachedContent: undefined, savedContent: content, scrollPosition: 0 });
+      activeFilePath = newPath;
+      currentFilePath = newPath;
+    }
+
+    lastSavedContent = content;
+    renderTabs();
+    updateFileTreeActive();
+    return true;
+  } catch (e) {
+    if (e.name !== 'AbortError') console.error('Save As failed:', e);
+    return false;
+  }
+}
+
+async function exportHtml() {
+  if (!checkFileApiSupport()) return;
+  const html = editor.getHTML();
+  try {
+    const fileHandle = await window.showSaveFilePicker({
+      suggestedName: (activeFilePath ? getFileNameFromPath(activeFilePath).replace(/\.md$/i, '') : 'export') + '.html',
+      types: [{ description: 'HTML', accept: { 'text/html': ['.html'] } }]
+    });
+    const writable = await fileHandle.createWritable();
+    await writable.write(html);
+    await writable.close();
+  } catch (e) {
+    if (e.name !== 'AbortError') console.error('Export HTML failed:', e);
+  }
+}
+
+async function saveFileByPath(filePath) {
+  const fileHandle = fileHandleMap.get(filePath);
+  if (!fileHandle) return false;
+  const fileObj = openFiles.find(f => f.path === filePath);
+  const content = fileObj ? (fileObj.cachedContent !== undefined ? fileObj.cachedContent : fileObj.savedContent) : '';
+  if (content === undefined) return false;
+  try {
+    const writable = await fileHandle.createWritable();
+    await writable.write(content);
+    await writable.close();
+    if (fileObj) {
+      fileObj.savedContent = content;
+      fileObj.cachedContent = undefined;
+    }
+    if (filePath === activeFilePath) {
+      lastSavedContent = content;
+    }
+    return true;
+  } catch (e) {
+    console.error('Save failed:', e);
+    alert('Failed to save file: ' + e.message);
+    return false;
+  }
+}
+
+// ------------------------------------------------------------------
 // 文件树 / 项目管理
 // ------------------------------------------------------------------
 
-let currentProjectRoot = null;
-var currentFilePath = null;
-
-// 标签页管理
+let currentFilePath = null;
 var openFiles = []; // [{path, name, cachedContent, savedContent}]
 let activeFilePath = null;
 let lastSavedContent = '';
@@ -258,7 +549,7 @@ const tabBar = document.getElementById('tab-bar');
 let sidebarWidth = 260;
 const SIDEBAR_MIN_WIDTH = 120;
 const SIDEBAR_MAX_WIDTH = 500;
-const SIDEBAR_COLLAPSE_THRESHOLD = 50; // 低于此值自动折叠（与 MIN_WIDTH 之间为"停顿"区）
+const SIDEBAR_COLLAPSE_THRESHOLD = 50;
 let isResizingSidebar = false;
 
 function collapseFileSidebar() {
@@ -269,8 +560,6 @@ function collapseFileSidebar() {
 
 function expandFileSidebar() {
   fileSidebar.classList.remove('collapsed');
-  // Force reflow to ensure the browser recalculates layout
-  // before applying the new width, avoiding transition glitches.
   void fileSidebar.offsetWidth;
   fileSidebar.style.width = sidebarWidth + 'px';
   sidebarResizer.classList.remove('hidden');
@@ -289,11 +578,28 @@ if (btnCollapseFiles) {
   btnCollapseFiles.addEventListener('click', collapseFileSidebar);
 }
 
+const btnNewFileRoot = document.getElementById('btn-new-file-root');
+if (btnNewFileRoot) {
+  btnNewFileRoot.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const name = prompt('Enter file name:');
+    if (name) await createFileInDir('', name);
+  });
+}
+
+const btnNewFolderRoot = document.getElementById('btn-new-folder-root');
+if (btnNewFolderRoot) {
+  btnNewFolderRoot.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const name = prompt('Enter folder name:');
+    if (name) await createFolderInDir('', name);
+  });
+}
+
 if (sidebarToggleFloating) {
   sidebarToggleFloating.addEventListener('click', expandFileSidebar);
 }
 
-// 拖拽调整侧边栏宽度
 if (sidebarResizer) {
   sidebarResizer.addEventListener('mousedown', (e) => {
     if (fileSidebar.classList.contains('collapsed')) return;
@@ -308,8 +614,6 @@ if (sidebarResizer) {
 document.addEventListener('mousemove', (e) => {
   if (!isResizingSidebar) return;
   let newWidth = e.clientX;
-
-  // 自动折叠：拖到折叠阈值以下时收起侧边栏
   if (newWidth < SIDEBAR_COLLAPSE_THRESHOLD) {
     isResizingSidebar = false;
     fileSidebar.style.transition = '';
@@ -318,11 +622,7 @@ document.addEventListener('mousemove', (e) => {
     collapseFileSidebar();
     return;
   }
-
-  // 停顿效果：在最小宽度和折叠阈值之间保持最小宽度
-  if (newWidth < SIDEBAR_MIN_WIDTH) {
-    newWidth = SIDEBAR_MIN_WIDTH;
-  }
+  if (newWidth < SIDEBAR_MIN_WIDTH) newWidth = SIDEBAR_MIN_WIDTH;
   if (newWidth > SIDEBAR_MAX_WIDTH) newWidth = SIDEBAR_MAX_WIDTH;
   sidebarWidth = newWidth;
   fileSidebar.style.width = newWidth + 'px';
@@ -348,28 +648,54 @@ function renderFileTree(tree, container, level = 0) {
     const item = document.createElement('div');
     const isDir = node.type === 'dir';
 
-    item.className = 'file-tree-item' + (isDir ? ' file-tree-dir' : '');
-    if (node.path === activeFilePath) {
+    const isMd = !isDir && node.name.toLowerCase().endsWith('.md');
+    item.className = 'file-tree-item' + (isDir ? ' file-tree-dir' : '') + (!isDir && !isMd ? ' file-tree-other' : '');
+    if (node.path === activeFilePath && isMd) {
       item.classList.add('active');
     }
     item.style.paddingLeft = (12 + level * 12) + 'px';
+    item.dataset.path = node.path;
 
-    const icon = isDir ? (node.expanded ? '\ud83d\udcc2' : '\ud83d\udcc1') : '\ud83d\udcc4';
-    item.innerHTML = `<span class="icon">${icon}</span><span class="name">${escapeHtml(node.name)}</span>`;
+    const icon = isDir ? (node.expanded ? '📂' : '📁') : (isMd ? '📄' : '📎');
+    const svgNewFile = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>`;
+    const svgNewFolder = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>`;
+    const actionsHtml = isDir
+      ? `<span class="file-tree-actions"><span class="file-tree-action" data-action="new-file" title="New File">${svgNewFile}</span><span class="file-tree-action" data-action="new-folder" title="New Folder">${svgNewFolder}</span></span>`
+      : '';
+    item.innerHTML = `<span class="icon">${icon}</span><span class="name">${escapeHtml(node.name)}</span>${actionsHtml}`;
 
-    item.addEventListener('click', (e) => {
+    item.addEventListener('click', async (e) => {
       e.stopPropagation();
+      const actionBtn = e.target.closest('.file-tree-action');
+      if (actionBtn) {
+        const action = actionBtn.dataset.action;
+        const name = prompt(action === 'new-file' ? 'Enter file name:' : 'Enter folder name:');
+        if (!name) return;
+        if (action === 'new-file') {
+          await createFileInDir(node.path, name);
+        } else {
+          await createFolderInDir(node.path, name);
+        }
+        return;
+      }
       if (isDir) {
         node.expanded = !node.expanded;
         const childrenContainer = item.nextElementSibling;
         if (childrenContainer) {
           childrenContainer.classList.toggle('collapsed', !node.expanded);
         }
-        // 重新渲染图标
-        const newIcon = node.expanded ? '\ud83d\udcc2' : '\ud83d\udcc1';
+        const newIcon = node.expanded ? '📂' : '📁';
         item.querySelector('.icon').textContent = newIcon;
-      } else {
-        switchToFile(node.path);
+      } else if (isMd) {
+        if (currentProjectHandle) {
+          try {
+            const fileHandle = await resolveFileHandle(currentProjectHandle, node.path);
+            fileHandleMap.set(node.path, fileHandle);
+            await loadFileFromHandle(fileHandle, node.path);
+          } catch (err) {
+            alert('Failed to open file: ' + err.message);
+          }
+        }
       }
     });
 
@@ -382,6 +708,13 @@ function renderFileTree(tree, container, level = 0) {
       container.appendChild(childrenContainer);
     }
   }
+}
+
+function updateFileTreeActive() {
+  if (!fileTree) return;
+  fileTree.querySelectorAll('.file-tree-item').forEach(item => {
+    item.classList.toggle('active', item.dataset.path === activeFilePath);
+  });
 }
 
 // ------------------------------------------------------------------
@@ -403,13 +736,23 @@ function isUnsaved() {
   return normalizeContent(editor.getMarkdown()) !== normalizeContent(lastSavedContent);
 }
 
+let _lastDragOverTime = 0;
+
 function renderTabs() {
   if (!tabBar) return;
-  tabBar.innerHTML = '';
-  if (openFiles.length === 0) return;
+  if (openFiles.length === 0) {
+    tabBar.innerHTML = '';
+    return;
+  }
+
+  const existing = new Map();
+  tabBar.querySelectorAll('.tab').forEach(tab => {
+    existing.set(tab.dataset.path, tab);
+  });
+
+  const fragment = document.createDocumentFragment();
 
   for (const file of openFiles) {
-    const tab = document.createElement('div');
     const isActive = file.path === activeFilePath;
     let unsaved = false;
     if (isActive) {
@@ -418,64 +761,81 @@ function renderTabs() {
       unsaved = file.cachedContent !== file.savedContent;
     }
 
-    tab.className = 'tab' + (isActive ? ' active' : '') + (unsaved ? ' unsaved' : '');
-    tab.dataset.path = file.path;
-    tab.draggable = true;
+    const className = 'tab' + (isActive ? ' active' : '') + (unsaved ? ' unsaved' : '');
+    let tab = existing.get(file.path);
 
-    tab.innerHTML = `
-      <span class="tab-name">${escapeHtml(file.name)}</span>
-      <span class="tab-close" data-close="${file.path}">&times;</span>
-    `;
+    if (!tab) {
+      tab = document.createElement('div');
+      tab.className = className;
+      tab.dataset.path = file.path;
+      tab.draggable = true;
+      tab.innerHTML = `
+        <span class="tab-name">${escapeHtml(file.name)}</span>
+        <span class="tab-close" data-close="${file.path}">&times;</span>
+      `;
 
-    tab.addEventListener('dragstart', (e) => {
-      tab.classList.add('dragging');
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', file.path);
-    });
+      tab.addEventListener('dragstart', (e) => {
+        tab.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', file.path);
+      });
 
-    tab.addEventListener('dragend', () => {
-      tab.classList.remove('dragging');
-      document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-over'));
-    });
+      tab.addEventListener('dragend', () => {
+        tab.classList.remove('dragging');
+        tabBar.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-over'));
+      });
 
-    tab.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      const draggingTab = document.querySelector('.tab.dragging');
-      if (!draggingTab || draggingTab === tab) return;
+      tab.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const now = performance.now();
+        if (now - _lastDragOverTime < 40) return;
+        _lastDragOverTime = now;
+        const draggingTab = tabBar.querySelector('.tab.dragging');
+        if (!draggingTab || draggingTab === tab) return;
 
-      tab.classList.add('drag-over');
-      const rect = tab.getBoundingClientRect();
-      const insertBeforeTarget = e.clientX < rect.left + rect.width / 2;
-      const refNode = insertBeforeTarget ? tab : tab.nextSibling;
+        tab.classList.add('drag-over');
+        const rect = tab.getBoundingClientRect();
+        const insertBeforeTarget = e.clientX < rect.left + rect.width / 2;
+        const refNode = insertBeforeTarget ? tab : tab.nextSibling;
 
-      // 只有当插入位置真正变化时才移动 DOM，CSS transition 会自动产生平滑动画
-      if (draggingTab.nextSibling !== refNode) {
-        tabBar.insertBefore(draggingTab, refNode);
-        syncOpenFilesWithDOM();
+        if (draggingTab.nextSibling !== refNode) {
+          tabBar.insertBefore(draggingTab, refNode);
+          syncOpenFilesWithDOM();
+        }
+      });
+
+      tab.addEventListener('dragleave', () => {
+        tab.classList.remove('drag-over');
+      });
+
+      tab.addEventListener('drop', (e) => {
+        e.preventDefault();
+        tab.classList.remove('drag-over');
+      });
+
+      tab.addEventListener('click', (e) => {
+        if (e.target.classList.contains('tab-close')) {
+          e.stopPropagation();
+          closeTab(file.path);
+        } else {
+          activateTab(file.path);
+        }
+      });
+
+      fragment.appendChild(tab);
+    } else {
+      existing.delete(file.path);
+      if (tab.className !== className) {
+        tab.className = className;
       }
-    });
+    }
+  }
 
-    tab.addEventListener('dragleave', () => {
-      tab.classList.remove('drag-over');
-    });
+  existing.forEach(tab => tab.remove());
 
-    tab.addEventListener('drop', (e) => {
-      e.preventDefault();
-      tab.classList.remove('drag-over');
-      // DOM 与 openFiles 已在 dragover 中实时同步，无需重新渲染
-    });
-
-    tab.addEventListener('click', (e) => {
-      if (e.target.classList.contains('tab-close')) {
-        e.stopPropagation();
-        closeTab(file.path);
-      } else {
-        activateTab(file.path);
-      }
-    });
-
-    tabBar.appendChild(tab);
+  if (fragment.childNodes.length > 0) {
+    tabBar.appendChild(fragment);
   }
 }
 
@@ -501,7 +861,6 @@ async function activateTab(newPath) {
   let content = '';
 
   if (targetFile && targetFile.cachedContent !== undefined) {
-    // 安全检查：如果缓存内容和已保存内容实质相同，清除缓存，从磁盘读取
     if (normalizeContent(targetFile.cachedContent) === normalizeContent(targetFile.savedContent || '')) {
       targetFile.cachedContent = undefined;
     } else {
@@ -513,7 +872,7 @@ async function activateTab(newPath) {
       restoreScrollFor(targetFile);
 
       if (window._fileTreeData) {
-        renderFileTree(window._fileTreeData, fileTree);
+        updateFileTreeActive();
       }
       loadVersionList();
       renderTabs();
@@ -521,31 +880,29 @@ async function activateTab(newPath) {
     }
   }
 
-  const res = await fetch('/api/file/switch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ new_path: newPath }),
-  });
-  const data = await res.json();
-  if (!data.ok) {
-    alert(data.error || 'Failed to switch file');
-    return;
+  const fileHandle = fileHandleMap.get(newPath);
+  if (fileHandle) {
+    try {
+      const file = await fileHandle.getFile();
+      content = await file.text();
+    } catch (e) {
+      alert('Failed to read file: ' + e.message);
+      return;
+    }
   }
-  content = data.content || '';
 
   activeFilePath = newPath;
   currentFilePath = newPath;
 
   editor.setMarkdown(content, false);
   restoreScrollFor(targetFile);
-  // 同步编辑器实际内容（TUI Editor 可能已规范化换行符等）
   lastSavedContent = editor.getMarkdown();
   if (targetFile) {
     targetFile.savedContent = lastSavedContent;
   }
 
   if (window._fileTreeData) {
-    renderFileTree(window._fileTreeData, fileTree);
+    updateFileTreeActive();
   }
   loadVersionList();
   renderTabs();
@@ -567,50 +924,20 @@ async function closeTab(filePath) {
     const action = await showSaveConfirmDialog('close');
     if (action === 'cancel') return;
     if (action === 'save') {
-      if (!isCurrent) {
-        cacheCurrentTabState();
-        await activateTab(filePath);
-      }
-      const content = editor.getMarkdown();
-      try {
-        const res = await fetch('/api/file/save_disk', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_path: filePath, content }),
-        });
-        const data = await res.json();
-        if (!data.ok) {
-          alert(data.error || 'Failed to save file');
-          return;
-        }
-        // 更新前端状态
-        const fileObj = openFiles.find(f => f.path === filePath);
-        if (fileObj) {
-          fileObj.savedContent = content;
-          fileObj.cachedContent = undefined;
-        }
-        if (filePath === activeFilePath) {
-          lastSavedContent = content;
-        }
-      } catch (e) {
-        console.error('Save to disk failed:', e);
-        alert('Failed to save file');
-        return;
-      }
+      const saved = await saveFileByPath(filePath);
+      if (!saved) return;
     }
-    // discard: continue closing without saving
   }
 
-  // Re-find index in case activateTab was called above
   const currentIdx = openFiles.findIndex(f => f.path === filePath);
   if (currentIdx === -1) return;
   const nowCurrent = filePath === activeFilePath;
 
   openFiles.splice(currentIdx, 1);
+  fileHandleMap.delete(filePath);
 
   if (nowCurrent) {
     if (openFiles.length > 0) {
-      // 切换到左侧或右侧的标签
       const newIdx = Math.min(currentIdx, openFiles.length - 1);
       const nextPath = openFiles[newIdx].path;
       await activateTab(nextPath);
@@ -624,31 +951,31 @@ async function closeTab(filePath) {
   }
 
   if (window._fileTreeData) {
-    renderFileTree(window._fileTreeData, fileTree);
+    updateFileTreeActive();
   }
   renderTabs();
 }
 
 async function _loadFileIntoEditor(filePath, content) {
   if (content === undefined) {
-    const res = await fetch('/api/file/switch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ new_path: filePath }),
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      alert(data.error || 'Failed to load file');
-      return;
+    const fileHandle = fileHandleMap.get(filePath);
+    if (fileHandle) {
+      try {
+        const file = await fileHandle.getFile();
+        content = await file.text();
+      } catch (e) {
+        alert('Failed to load file: ' + e.message);
+        return;
+      }
+    } else {
+      content = '';
     }
-    content = data.content || '';
   }
 
   activeFilePath = filePath;
   currentFilePath = filePath;
 
   editor.setMarkdown(content, false);
-  // 同步编辑器实际内容（TUI Editor 可能已规范化换行符等）
   lastSavedContent = editor.getMarkdown();
 
   const fileObj = openFiles.find(f => f.path === filePath);
@@ -657,7 +984,6 @@ async function _loadFileIntoEditor(filePath, content) {
     fileObj.savedContent = lastSavedContent;
   }
 
-  // 创建初始快照（使用 TUI Editor 规范化后的 Markdown，确保与后续快照格式一致）
   const normalizedSnapshot = editor.getMarkdown();
   await fetch('/api/file/opened', {
     method: 'POST',
@@ -666,29 +992,10 @@ async function _loadFileIntoEditor(filePath, content) {
   });
 
   if (window._fileTreeData) {
-    renderFileTree(window._fileTreeData, fileTree);
+    updateFileTreeActive();
   }
   loadVersionList();
   renderTabs();
-}
-
-async function saveAndSwitch(path) {
-  const content = editor.getMarkdown();
-  await fetch('/api/file/switch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      current_path: path,
-      current_content: content,
-      save_current: true,
-      new_path: null,
-    }),
-  });
-  lastSavedContent = content;
-}
-
-async function switchToFile(newPath) {
-  await openTab(newPath);
 }
 
 function escapeHtml(text) {
@@ -747,41 +1054,14 @@ if (btnCancelSwitch) btnCancelSwitch.addEventListener('click', () => {
   }
 });
 
-// 暴露给 Python 的文件树加载接口
+// 暴露的文件树加载接口
 window.loadFileTree = function (root, tree) {
-  currentProjectRoot = root;
   window._fileTreeData = tree;
   renderFileTree(tree, fileTree);
 };
 
 window.expandFileSidebar = function () {
   expandFileSidebar();
-};
-
-window.setCurrentFilePath = function (path) {
-  currentFilePath = path;
-  activeFilePath = path;
-  // 如果不在标签列表中，添加它
-  let fileObj = openFiles.find(f => f.path === path);
-  if (!fileObj) {
-    fileObj = { path, name: getFileNameFromPath(path), cachedContent: undefined, savedContent: undefined, scrollPosition: 0 };
-    openFiles.push(fileObj);
-  }
-  // 同步编辑器实际内容（TUI Editor 可能已规范化换行符等）
-  const actual = editor.getMarkdown();
-  lastSavedContent = actual;
-  fileObj.savedContent = actual;
-  if (window._fileTreeData) {
-    renderFileTree(window._fileTreeData, fileTree);
-  }
-  renderTabs();
-  // 创建初始快照（使用 TUI Editor 规范化后的 Markdown，确保与后续快照格式一致）
-  const normalizedSnapshot2 = editor.getMarkdown();
-  fetch('/api/file/opened', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ file_path: path, content: normalizedSnapshot2 }),
-  });
 };
 
 // ------------------------------------------------------------------
@@ -802,7 +1082,7 @@ const btnRollback = document.getElementById('btn-rollback');
 let versionSidebarWidth = 320;
 const VERSION_SIDEBAR_MIN_WIDTH = 120;
 const VERSION_SIDEBAR_MAX_WIDTH = 500;
-const VERSION_SIDEBAR_COLLAPSE_THRESHOLD = 50; // 低于此值自动折叠（与 MIN_WIDTH 之间为"停顿"区）
+const VERSION_SIDEBAR_COLLAPSE_THRESHOLD = 50;
 let isResizingVersionSidebar = false;
 
 function showVersions() {
@@ -852,7 +1132,6 @@ if (versionToggleFloating) {
   versionToggleFloating.addEventListener('click', expandVersionSidebar);
 }
 
-// 拖拽调整版本侧边栏宽度
 if (versionResizer) {
   versionResizer.addEventListener('mousedown', (e) => {
     isResizingVersionSidebar = true;
@@ -866,8 +1145,6 @@ if (versionResizer) {
 document.addEventListener('mousemove', (e) => {
   if (!isResizingVersionSidebar) return;
   let newWidth = window.innerWidth - e.clientX;
-
-  // 自动折叠：拖到折叠阈值以下时收起侧边栏
   if (newWidth < VERSION_SIDEBAR_COLLAPSE_THRESHOLD) {
     isResizingVersionSidebar = false;
     versionSidebar.style.transition = '';
@@ -876,11 +1153,7 @@ document.addEventListener('mousemove', (e) => {
     collapseVersionSidebar();
     return;
   }
-
-  // 停顿效果：在最小宽度和折叠阈值之间保持最小宽度
-  if (newWidth < VERSION_SIDEBAR_MIN_WIDTH) {
-    newWidth = VERSION_SIDEBAR_MIN_WIDTH;
-  }
+  if (newWidth < VERSION_SIDEBAR_MIN_WIDTH) newWidth = VERSION_SIDEBAR_MIN_WIDTH;
   if (newWidth > VERSION_SIDEBAR_MAX_WIDTH) newWidth = VERSION_SIDEBAR_MAX_WIDTH;
   versionSidebarWidth = newWidth;
   versionSidebar.style.width = newWidth + 'px';
@@ -894,6 +1167,7 @@ document.addEventListener('mouseup', () => {
     document.body.style.userSelect = '';
   }
 });
+
 if (btnBackToList) btnBackToList.addEventListener('click', showListView);
 
 btnRollback.addEventListener('click', async () => {
@@ -902,7 +1176,7 @@ btnRollback.addEventListener('click', async () => {
   const res = await fetch(`/api/snapshots/${selectedSnapshotId}/rollback`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ current_content: current }),
+    body: JSON.stringify({ current_content: current, file_path: activeFilePath }),
   });
   const data = await res.json();
   if (data.ok) {
@@ -915,6 +1189,7 @@ btnRollback.addEventListener('click', async () => {
 });
 
 async function loadVersionList() {
+  if (versionSidebar.classList.contains('hidden')) return;
   if (!currentFilePath) {
     versionList.innerHTML = '<div class="version-empty">Open a file to see history</div>';
     return;
@@ -974,7 +1249,6 @@ async function viewDiff(snapshotId) {
     alert(data.error || 'Diff failed');
     return;
   }
-  // 获取快照标题
   const snapRes = await fetch(`/api/snapshots/${snapshotId}`);
   const snapData = await snapRes.json();
   _currentDiffSnapshotTitle = (snapData.ok && snapData.snapshot.title) ? snapData.snapshot.title : `Version #${snapshotId}`;
@@ -1059,11 +1333,17 @@ if (btnCreateVersionCancel) btnCreateVersionCancel.addEventListener('click', hid
 let _appSettings = {
   auto_snapshot_interval_minutes: 5,
   max_auto_snapshots: 100,
+  ai_api_key: '',
+  ai_base_url: '',
+  ai_model: '',
 };
 
 function showSettingsDialog() {
   const dialog = document.getElementById('settings-dialog');
   document.getElementById('setting-auto-interval').value = _appSettings.auto_snapshot_interval_minutes;
+  document.getElementById('setting-ai-api-key').value = _appSettings.ai_api_key || '';
+  document.getElementById('setting-ai-base-url').value = _appSettings.ai_base_url || '';
+  document.getElementById('setting-ai-model').value = _appSettings.ai_model || '';
   dialog.classList.remove('hidden');
 }
 
@@ -1078,6 +1358,9 @@ document.getElementById('btn-settings-save').addEventListener('click', async () 
     return;
   }
   _appSettings.auto_snapshot_interval_minutes = interval;
+  _appSettings.ai_api_key = document.getElementById('setting-ai-api-key').value.trim();
+  _appSettings.ai_base_url = document.getElementById('setting-ai-base-url').value.trim();
+  _appSettings.ai_model = document.getElementById('setting-ai-model').value.trim();
 
   try {
     await fetch('/api/settings', {
@@ -1126,7 +1409,6 @@ function restartAutoSnapshot() {
 async function doAutoSnapshot() {
   if (!activeFilePath) return;
   const content = editor.getMarkdown();
-  // 避免重复保存相同内容
   if (content === _lastAutoSnapshotContent) return;
   try {
     const res = await fetch('/api/snapshots', {
@@ -1143,7 +1425,6 @@ async function doAutoSnapshot() {
     const data = await res.json();
     if (data.ok) {
       _lastAutoSnapshotContent = content;
-      // 如果版本侧边栏打开，刷新列表
       if (!versionSidebar.classList.contains('hidden')) {
         loadVersionList();
       }
@@ -1153,10 +1434,8 @@ async function doAutoSnapshot() {
   }
 }
 
-// 启动时初始化自动快照
 initAutoSnapshot();
 
-// 暴露给 Python 的开关函数
 window.showVersionHistory = function (filePath) {
   if (filePath) currentFilePath = filePath;
   showVersions();
@@ -1167,11 +1446,45 @@ window.showCreateVersionDialog = showCreateVersionDialog;
 window.showSettingsDialog = showSettingsDialog;
 
 // ------------------------------------------------------------------
-// 快捷键：阻止浏览器默认 Ctrl+S，交给 Qt 处理
+// 快捷键与页面生命周期
 // ------------------------------------------------------------------
 
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
+    window.saveCurrentFile();
   }
 });
+
+window.addEventListener('beforeunload', (e) => {
+  const hasUnsaved = openFiles.some(f => f.cachedContent !== undefined && f.cachedContent !== f.savedContent);
+  if (hasUnsaved) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+// ------------------------------------------------------------------
+// 启动时尝试从 IndexedDB 恢复上次打开的项目文件夹
+// ------------------------------------------------------------------
+
+async function restoreProjectFromDB() {
+  try {
+    const handle = await getHandleFromDB('projectHandle');
+    if (!handle) return;
+    const permission = await handle.requestPermission({ mode: 'readwrite' });
+    if (permission !== 'granted') return;
+    currentProjectHandle = handle;
+    dirHandleMap.set('', handle);
+    const titleEl = document.getElementById('file-header-title');
+    if (titleEl) titleEl.textContent = handle.name;
+    const tree = await buildFileTree(handle, '');
+    window._fileTreeData = tree;
+    renderFileTree(tree, fileTree);
+    expandFileSidebar();
+  } catch (e) {
+    console.error('Restore project from DB failed:', e);
+  }
+}
+
+restoreProjectFromDB();
