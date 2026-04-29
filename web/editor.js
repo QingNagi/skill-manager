@@ -35,7 +35,7 @@ window.getMarkdown = function () {
 };
 
 window.loadMarkdown = function (content) {
-  editor.setMarkdown(content);
+  editor.setMarkdown(content, false);
 };
 
 window.getHtml = function () {
@@ -73,12 +73,16 @@ window.saveCurrentFile = async function () {
 };
 
 function getEditorScroll() {
-  const el = document.querySelector('.toastui-editor-main');
-  return el ? el.scrollTop : 0;
+  const selectors = ['.toastui-editor-main', '.toastui-editor-ww-container', '.toastui-editor-md-container', '.toastui-editor .ProseMirror'];
+  for (const sel of selectors) {
+    const el = document.querySelector(sel);
+    if (el && el.scrollTop > 0) return el.scrollTop;
+  }
+  return 0;
 }
 
 function setEditorScroll(pos) {
-  const selectors = ['.toastui-editor-main', '.toastui-editor-ww-container', '.toastui-editor-md-container'];
+  const selectors = ['.toastui-editor-main', '.toastui-editor-ww-container', '.toastui-editor-md-container', '.toastui-editor .ProseMirror'];
   for (const sel of selectors) {
     const el = document.querySelector(sel);
     if (el) el.scrollTop = pos;
@@ -86,12 +90,15 @@ function setEditorScroll(pos) {
 }
 
 function restoreScrollFor(fileObj) {
-  if (!fileObj || fileObj.scrollPosition === undefined) return;
-  const pos = fileObj.scrollPosition;
-  requestAnimationFrame(() => {
+  if (!fileObj) return;
+  const pos = fileObj.scrollPosition !== undefined ? fileObj.scrollPosition : 0;
+  const tryRestore = (attempt = 0) => {
     setEditorScroll(pos);
-    setTimeout(() => setEditorScroll(pos), 50);
-  });
+    if (attempt < 12) {
+      setTimeout(() => tryRestore(attempt + 1), 25 + attempt * 15);
+    }
+  };
+  requestAnimationFrame(() => tryRestore(0));
 }
 
 function cacheCurrentTabState() {
@@ -494,7 +501,7 @@ async function activateTab(newPath) {
       lastSavedContent = targetFile.savedContent || '';
       activeFilePath = newPath;
       currentFilePath = newPath;
-      editor.setMarkdown(content);
+      editor.setMarkdown(content, false);
       restoreScrollFor(targetFile);
 
       if (window._fileTreeData) {
@@ -521,7 +528,7 @@ async function activateTab(newPath) {
   activeFilePath = newPath;
   currentFilePath = newPath;
 
-  editor.setMarkdown(content);
+  editor.setMarkdown(content, false);
   restoreScrollFor(targetFile);
   // 同步编辑器实际内容（TUI Editor 可能已规范化换行符等）
   lastSavedContent = editor.getMarkdown();
@@ -632,7 +639,7 @@ async function _loadFileIntoEditor(filePath, content) {
   activeFilePath = filePath;
   currentFilePath = filePath;
 
-  editor.setMarkdown(content);
+  editor.setMarkdown(content, false);
   // 同步编辑器实际内容（TUI Editor 可能已规范化换行符等）
   lastSavedContent = editor.getMarkdown();
 
@@ -891,7 +898,7 @@ btnRollback.addEventListener('click', async () => {
   });
   const data = await res.json();
   if (data.ok) {
-    editor.setMarkdown(data.content);
+    editor.setMarkdown(data.content, false);
     showListView();
     loadVersionList();
   } else {
