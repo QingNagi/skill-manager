@@ -392,7 +392,12 @@ function renderTabs() {
 
     tab.addEventListener('dragend', () => {
       tab.classList.remove('dragging');
-      document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-over'));
+      document.querySelectorAll('.tab').forEach(t => {
+        t.classList.remove('drag-over');
+        t.classList.remove('insert-left');
+        t.classList.remove('insert-right');
+        t.style.setProperty('--drag-offset', '0px');
+      });
     });
 
     tab.addEventListener('dragover', (e) => {
@@ -403,31 +408,47 @@ function renderTabs() {
         tab.classList.add('drag-over');
         const rect = tab.getBoundingClientRect();
         const midX = rect.left + rect.width / 2;
-        const offset = e.clientX < midX ? -18 : 18;
-        tab.style.setProperty('--drag-offset', offset + 'px');
+        if (e.clientX < midX) {
+          tab.classList.add('insert-left');
+          tab.classList.remove('insert-right');
+          tab.style.setProperty('--drag-offset', '-4px');
+        } else {
+          tab.classList.add('insert-right');
+          tab.classList.remove('insert-left');
+          tab.style.setProperty('--drag-offset', '4px');
+        }
       }
     });
 
     tab.addEventListener('dragleave', () => {
       tab.classList.remove('drag-over');
+      tab.classList.remove('insert-left');
+      tab.classList.remove('insert-right');
       tab.style.setProperty('--drag-offset', '0px');
     });
 
     tab.addEventListener('drop', (e) => {
       e.preventDefault();
       tab.classList.remove('drag-over');
+      tab.classList.remove('insert-left');
+      tab.classList.remove('insert-right');
       tab.style.setProperty('--drag-offset', '0px');
       const draggingTab = document.querySelector('.tab.dragging');
       if (!draggingTab || draggingTab === tab) return;
       const srcPath = draggingTab.dataset.path;
-      const dstPath = tab.dataset.path;
       const srcIdx = openFiles.findIndex(f => f.path === srcPath);
-      const dstIdx = openFiles.findIndex(f => f.path === dstPath);
-      if (srcIdx !== -1 && dstIdx !== -1 && srcIdx !== dstIdx) {
-        const [moved] = openFiles.splice(srcIdx, 1);
-        openFiles.splice(dstIdx, 0, moved);
-        renderTabs();
-      }
+      const dstIdx = openFiles.findIndex(f => f.path === tab.dataset.path);
+      if (srcIdx === -1 || dstIdx === -1 || srcIdx === dstIdx) return;
+
+      const rect = tab.getBoundingClientRect();
+      const insertAfter = e.clientX > rect.left + rect.width / 2;
+
+      const [moved] = openFiles.splice(srcIdx, 1);
+      let insertIdx = dstIdx;
+      if (srcIdx < dstIdx) insertIdx--;
+      if (insertAfter) insertIdx++;
+      openFiles.splice(insertIdx, 0, moved);
+      renderTabs();
     });
 
     tab.addEventListener('click', (e) => {

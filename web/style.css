@@ -285,7 +285,7 @@ html, body {
   white-space: nowrap;
   max-width: 160px;
   user-select: none;
-  transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   font-weight: 600;
   position: relative;
 }
@@ -297,26 +297,43 @@ html, body {
 }
 
 .tab.dragging {
-  opacity: 0.9;
-  transform: scale(1.12) rotate(2deg) translateY(-8px);
-  box-shadow:
-    0 12px 40px rgba(14, 165, 233, 0.5),
-    0 0 0 4px rgba(14, 165, 233, 0.15),
-    0 0 20px rgba(14, 165, 233, 0.2);
+  opacity: 0.95;
+  transform: scale(1.04) translateY(-3px);
+  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.3);
   z-index: 100;
   cursor: grabbing;
-  border-color: var(--accent-primary);
-  background: linear-gradient(135deg, #ffffff, #e0f2fe);
 }
 
 .tab.drag-over {
-  transform: scale(1.06) translateY(-10px) translateX(var(--drag-offset, 0));
-  box-shadow:
-    0 8px 28px rgba(14, 165, 233, 0.35),
-    inset 0 0 0 2px rgba(14, 165, 233, 0.25);
+  transform: scale(1.01) translateY(-1px) translateX(var(--drag-offset, 0));
+  box-shadow: 0 3px 12px rgba(14, 165, 233, 0.2), inset 0 0 0 1px rgba(14, 165, 233, 0.15);
   border-color: var(--accent-primary);
-  background: linear-gradient(135deg, #f0f9ff, #bae6fd);
   z-index: 50;
+}
+
+/* 插入指示线 */
+.tab.drag-over::before {
+  content: '';
+  position: absolute;
+  top: 20%;
+  left: -3px;
+  width: 3px;
+  height: 60%;
+  background: var(--accent-primary);
+  border-radius: 2px;
+  box-shadow: 0 0 6px rgba(14, 165, 233, 0.5);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.tab.drag-over.insert-right::before {
+  left: auto;
+  right: -3px;
+}
+
+.tab.drag-over.insert-left::before,
+.tab.drag-over.insert-right::before {
+  opacity: 1;
 }
 
 .tab.active {
@@ -1250,26 +1267,23 @@ body.dark .tab:hover {
 }
 
 body.dark .tab.dragging {
-  opacity: 0.9;
-  transform: scale(1.12) rotate(2deg) translateY(-8px);
-  box-shadow:
-    0 12px 40px rgba(56, 189, 248, 0.45),
-    0 0 0 4px rgba(56, 189, 248, 0.2),
-    0 0 20px rgba(56, 189, 248, 0.25);
+  opacity: 0.95;
+  transform: scale(1.04) translateY(-3px);
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.25);
   z-index: 100;
   cursor: grabbing;
-  border-color: #38bdf8;
-  background: linear-gradient(135deg, #1e293b, #0c4a6e);
 }
 
 body.dark .tab.drag-over {
-  transform: scale(1.06) translateY(-10px) translateX(var(--drag-offset, 0));
-  box-shadow:
-    0 8px 28px rgba(56, 189, 248, 0.3),
-    inset 0 0 0 2px rgba(56, 189, 248, 0.25);
+  transform: scale(1.01) translateY(-1px) translateX(var(--drag-offset, 0));
+  box-shadow: 0 3px 12px rgba(56, 189, 248, 0.2), inset 0 0 0 1px rgba(56, 189, 248, 0.15);
   border-color: #38bdf8;
-  background: linear-gradient(135deg, #0f172a, #1e3a5f);
   z-index: 50;
+}
+
+body.dark .tab.drag-over::before {
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.5);
 }
 
 body.dark .tab.active {
