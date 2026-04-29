@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Markdown Editor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Quicksand:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://uicdn.toast.com/editor/latest/toastui-editor.min.css">
+  <link rel="stylesheet" href="https://uicdn.toast.com/editor/latest/theme/toastui-editor-dark.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <!-- 文件树侧边栏 -->
+    <div id="file-sidebar" class="file-sidebar">
+      <div class="file-header">
+        <h3>Project Files</h3>
+        <button id="btn-collapse-files" class="btn-icon" title="Collapse">&#8249;</button>
+      </div>
+      <div id="file-tree" class="file-tree"></div>
+    </div>
+    <div id="sidebar-resizer" class="sidebar-resizer"></div>
+
+    <!-- 编辑器区域 -->
+    <div class="editor-wrapper">
+      <div id="sidebar-toggle-floating" class="sidebar-toggle-floating hidden" title="Show Files">&#8250;</div>
+      <div id="version-toggle-floating" class="version-toggle-floating hidden" title="Show Versions">&#8249;</div>
+      <!-- 标签栏 -->
+      <div id="tab-bar" class="tab-bar"></div>
+      <!-- 内嵌工具栏 -->
+      <div class="editor-toolbar">
+        <button id="btn-mode" class="toolbar-btn" title="Switch to Source">
+          <span id="mode-icon">&#60;&#47;&#62;</span>
+        </button>
+        <button id="btn-theme" class="toolbar-btn" title="Toggle Theme">
+          <span id="theme-icon">&#9788;</span>
+        </button>
+      </div>
+      <div id="editor-container"></div>
+    </div>
+
+    <div id="version-resizer" class="version-resizer hidden"></div>
+    <!-- 版本历史侧边栏 -->
+    <div id="version-sidebar" class="version-sidebar hidden">
+      <div class="version-header">
+        <h3>Version History</h3>
+        <button id="btn-collapse-versions" class="btn-icon" title="Collapse">&#8250;</button>
+      </div>
+      <div id="version-list" class="version-list"></div>
+      <div id="version-diff" class="version-diff hidden"></div>
+      <div class="version-actions">
+        <button id="btn-back-to-list" class="hidden">Back</button>
+        <button id="btn-rollback" class="hidden">Rollback</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 创建版本对话框 -->
+  <div id="create-version-dialog" class="modal-overlay hidden">
+    <div class="modal">
+      <h4>Save Version</h4>
+      <div class="modal-body">
+        <label for="version-title">Version Title</label>
+        <input type="text" id="version-title" placeholder="e.g. v1.0 - Initial release" />
+        <label for="version-desc">Description</label>
+        <textarea id="version-desc" rows="3" placeholder="Describe what changed in this version..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-create-version-confirm" class="btn-primary">Save Version</button>
+        <button id="btn-create-version-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置对话框 -->
+  <div id="settings-dialog" class="modal-overlay hidden">
+    <div class="modal">
+      <h4>Settings</h4>
+      <div class="modal-body">
+        <label for="setting-auto-interval">Auto Snapshot Interval (minutes)</label>
+        <input type="number" id="setting-auto-interval" min="1" max="60" value="5" />
+        <p class="setting-hint">Automatically save a timed snapshot every N minutes to prevent data loss.</p>
+
+      </div>
+      <div class="modal-actions">
+        <button id="btn-settings-save" class="btn-primary">Save</button>
+        <button id="btn-settings-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 保存确认对话框 -->
+  <div id="save-confirm-dialog" class="modal-overlay hidden">
+    <div class="modal">
+      <h4>Unsaved Changes</h4>
+      <p id="save-confirm-msg">Current file has unsaved changes. What would you like to do?</p>
+      <div class="modal-actions">
+        <button id="btn-save-and-switch" class="btn-primary">Save &amp; Switch</button>
+        <button id="btn-discard-and-switch">Don't Save</button>
+        <button id="btn-cancel-switch">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://uicdn.toast.com/editor/latest/toastui-editor-all.min.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

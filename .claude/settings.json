@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      {
+        "command": "edit",
+        "path": "d:/markdown/markdown-editor/**/*"
+      },
+      {
+        "command": "write",
+        "path": "d:/markdown/markdown-editor/**/*"
+      },
+      {
+        "command": "bash",
+        "pattern": "python|pip|venv|git"
+      }
+    ]
+  }
+}
